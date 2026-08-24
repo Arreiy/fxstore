@@ -1,0 +1,296 @@
+// GANTI DENGAN URL GOOGLE APPS SCRIPT-MU DARI TAHAP 1
+const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyOB8BreO-LOm5kAwLYDLRc16Mt_DaBGrm1ddT3um7n4TV3Ou-w6AVJRZmLRCojyoh3cw/exec'; 
+
+let APP = {settings:{}, products:[]};
+let currentCategory = 'ALL';
+
+const $ = (id) => document.getElementById(id);
+
+document.addEventListener('DOMContentLoaded', () => {
+  bindStaticEvents();
+  loadApp(); // Memulai proses pengambilan data dari API
+});
+
+function bindStaticEvents(){
+  $('brandBtn').addEventListener('click', () => navigate('home'));
+  $('menuBtn').addEventListener('click', () => $('mainNav').classList.toggle('open'));
+
+  document.querySelectorAll('.nav-link').forEach(btn => {
+    btn.addEventListener('click', () => navigate(btn.dataset.page));
+  });
+
+  $('heroProducts').addEventListener('click', () => navigate('products'));
+  $('heroCheck').addEventListener('click', () => navigate('check'));
+  $('heroStart').addEventListener('click', () => navigate('products'));
+  $('bannerCheck').addEventListener('click', () => navigate('check'));
+
+  document.querySelectorAll('.filter').forEach(btn => {
+    btn.addEventListener('click', () => setCategory(btn.dataset.filter));
+  });
+
+  $('checkForm').addEventListener('submit', submitCheck);
+
+  $('modalClose').addEventListener('click', closeProductModal);
+  $('modalBackdrop').addEventListener('click', closeProductModal);
+  document.addEventListener('keydown', (e) => {
+    if(e.key === 'Escape') closeProductModal();
+  });
+}
+
+// --- FUNGSI MENGAMBIL DATA DARI API (FETCH) ---
+function loadApp(){
+  showToast('Memuat data dari server...');
+  
+  fetch(SCRIPT_URL)
+    .then(response => response.json())
+    .then(result => {
+      if(result.status === 'success') {
+        APP = result.data || {settings:{}, products:[]};
+        applySettings();
+        renderGames();
+        renderProducts();
+        handleRoute();
+        showToast('Data berhasil dimuat.');
+      } else {
+        showToast('Gagal memuat data: ' + result.message);
+      }
+    })
+    .catch(error => {
+      console.error('Error fetching data:', error);
+      showToast('Gagal terhubung ke server.');
+    });
+}
+
+function applySettings(){
+  const s = APP.settings || {};
+  $('brandName').textContent = s.STORE_NAME || 'MNG STORE';
+  $('footerBrand').textContent = s.STORE_NAME || 'MNG STORE';
+  $('brandTagline').textContent = s.TAGLINE || 'Joki Roblox & Gamepass';
+  $('heroDescription').textContent = s.DESCRIPTION || 'Lihat layanan, pilih produk, lalu order langsung lewat WhatsApp.';
+  $('productCount').textContent = String(APP.products?.length || 0);
+  $('igLink').href = s.INSTAGRAM || '#';
+  $('ttLink').href = s.TIKTOK || '#';
+  document.title = s.STORE_NAME || 'MNG STORE';
+}
+
+function navigate(page){
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  const target = $(page);
+  if(target) target.classList.add('active');
+
+  document.querySelectorAll('.nav-link').forEach(n => {
+    n.classList.toggle('active', n.dataset.page === page);
+  });
+  $('mainNav').classList.remove('open');
+
+  if(location.hash !== '#' + page) history.replaceState(null, '', '#' + page);
+  window.scrollTo({top:0, behavior:'smooth'});
+}
+
+function handleRoute(){
+  const hash = (location.hash || '#home').replace('#','');
+  if(hash === 'products') navigate('products');
+  else if(hash === 'check') navigate('check');
+  else navigate('home');
+}
+window.addEventListener('hashchange', handleRoute);
+
+function renderGames(){
+  const counts = {};
+  (APP.products || []).forEach(p => counts[p.Game] = (counts[p.Game] || 0) + 1);
+
+  $('gameGrid').innerHTML = Object.entries(counts).map(([game,count]) => `
+    <button class="game-card" type="button" data-game="${escapeAttr(game)}">
+      <div class="game-name">${escapeHtml(game)}</div>
+      <div class="game-meta">${count} layanan tersedia</div>
+    </button>
+  `).join('') || '<div class="empty">Belum ada produk aktif.</div>';
+
+  document.querySelectorAll('.game-card').forEach(card => {
+    card.addEventListener('click', () => {
+      currentCategory = 'GAME:' + card.dataset.game;
+      navigate('products');
+      renderProducts();
+    });
+  });
+}
+
+function setCategory(category){
+  currentCategory = category;
+  document.querySelectorAll('.filter').forEach(b => b.classList.toggle('active', b.dataset.filter === category));
+  renderProducts();
+}
+
+function renderProducts(){
+  let list = [...(APP.products || [])];
+
+  if(currentCategory === 'Joki' || currentCategory === 'Gamepass'){
+    list = list.filter(p => p.Kategori === currentCategory);
+  }else if(currentCategory.startsWith('GAME:')){
+    list = list.filter(p => p.Game === currentCategory.slice(5));
+  }
+
+  const grid = $('productGrid');
+  grid.innerHTML = list.length
+    ? list.map(productCardHtml).join('')
+    : '<div class="empty">Produk belum tersedia pada kategori ini.</div>';
+
+  grid.querySelectorAll('.product-card').forEach(card => {
+    card.addEventListener('click', () => openProductModal(card.dataset.id));
+  });
+}
+
+function productCardHtml(p){
+  const media = p.Gambar
+    ? `<img src="${escapeAttr(p.Gambar)}" alt="${escapeAttr(p.Nama)}">`
+    : `<span>${p.Kategori === 'Gamepass' ? '將' : '式'}</span>`;
+
+  return `
+    <article class="product-card" tabindex="0" role="button" data-id="${escapeAttr(p.ID)}">
+      <div class="modal-media">${media}</div>
+      <div class="product-top">
+        <span class="badge">${escapeHtml(p.Kategori)}</span>
+        <span class="product-game">${escapeHtml(p.Game)}</span>
+      </div>
+      <div class="product-title">${escapeHtml(p.Nama)}</div>
+      <div class="product-desc">${escapeHtml(p.Deskripsi || 'Klik untuk melihat detail.')}</div>
+      <div class="card-bottom">
+        <div>
+          <div class="product-game">Harga</div>
+          <div class="price">${escapeHtml(p.Harga || '-')}</div>
+        </div>
+        <span class="btn secondary">Lihat Detail</span>
+      </div>
+    </article>
+  `;
+}
+
+function openProductModal(id){
+  const p = (APP.products || []).find(x => String(x.ID) === String(id));
+  if(!p) return;
+
+  const media = p.Gambar
+    ? `<img src="${escapeAttr(p.Gambar)}" alt="${escapeAttr(p.Nama)}">`
+    : `<span>${p.Kategori === 'Gamepass' ? '將' : '式'}</span>`;
+
+  $('modalContent').innerHTML = `
+    <div class="modal-media">${media}</div>
+    <span class="badge">${escapeHtml(p.Kategori)} 窶｢ ${escapeHtml(p.Game)}</span>
+    <h2 class="modal-title" id="modalTitle">${escapeHtml(p.Nama)}</h2>
+    <p class="modal-description">${escapeHtml(p.Deskripsi || 'Belum ada deskripsi produk.')}</p>
+
+    <div class="modal-info">
+      <div class="modal-info-item"><span>Harga</span><strong>${escapeHtml(p.Harga || '-')}</strong></div>
+      <div class="modal-info-item"><span>Estimasi</span><strong>${escapeHtml(p.Estimasi || 'Hubungi admin')}</strong></div>
+      <div class="modal-info-item"><span>Game</span><strong>${escapeHtml(p.Game)}</strong></div>
+      <div class="modal-info-item"><span>Kategori</span><strong>${escapeHtml(p.Kategori)}</strong></div>
+    </div>
+
+    <button class="btn primary full" id="modalOrderBtn" type="button">Order via WhatsApp</button>
+  `;
+
+  $('modalOrderBtn').addEventListener('click', () => orderWhatsApp(p));
+  $('productModal').classList.add('open');
+  $('productModal').setAttribute('aria-hidden','false');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeProductModal(){
+  $('productModal').classList.remove('open');
+  $('productModal').setAttribute('aria-hidden','true');
+  document.body.style.overflow = '';
+}
+
+function orderWhatsApp(p){
+  const wa = String(APP.settings?.WHATSAPP || '').replace(/\D/g,'');
+  if(!wa){
+    showToast('Nomor WhatsApp belum diisi di sheet Pengaturan.');
+    return;
+  }
+
+  const text =
+`Halo ${APP.settings?.STORE_NAME || 'MNG STORE'}, saya ingin order:
+
+Produk: ${p.Nama}
+Game: ${p.Game}
+Kategori: ${p.Kategori}
+Harga: ${p.Harga || '-'}
+
+Saya ingin info lebih lanjut.`;
+
+  const url = 'https://wa.me/' + wa + '?text=' + encodeURIComponent(text);
+  window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+// --- FUNGSI CEK PESANAN VIA API (FETCH) ---
+function submitCheck(e){
+  e.preventDefault();
+  const code = $('orderCode').value.trim().toUpperCase();
+  if(!code) return;
+
+  $('checkResult').innerHTML = '<div class="result">Mencari pesanan...</div>';
+
+  // Memanggil API dengan query '?action=findOrder&code=...'
+  const checkUrl = `${SCRIPT_URL}?action=findOrder&code=${encodeURIComponent(code)}`;
+
+  fetch(checkUrl)
+    .then(response => response.json())
+    .then(result => {
+       if (result.status !== 'success' || !result.data) {
+          $('checkResult').innerHTML = '<div class="error">Pesanan dengan kode tersebut tidak ditemukan. Periksa kembali kode unik kamu.</div>';
+          return;
+       }
+       
+       const order = result.data;
+       const progress = Math.max(0, Math.min(100, Number(order.Progress) || 0));
+
+       $('checkResult').innerHTML = `
+        <div class="result">
+          <div class="result-head">
+            <div>
+              <span style="color:var(--muted);font-size:12px">KODE PESANAN</span>
+              <h3 style="margin:5px 0 0">${escapeHtml(order.Kode)}</h3>
+            </div>
+            <span class="status">${escapeHtml(order.Status || 'Diproses')}</span>
+          </div>
+
+          <div class="result-grid">
+            <div class="result-item"><span>Game</span><strong>${escapeHtml(order.Game)}</strong></div>
+            <div class="result-item"><span>Layanan</span><strong>${escapeHtml(order.Layanan)}</strong></div>
+            <div class="result-item"><span>Username</span><strong>${escapeHtml(order.Username)}</strong></div>
+            <div class="result-item"><span>Update terakhir</span><strong>${escapeHtml(order['Update Terakhir'])}</strong></div>
+          </div>
+
+          <div style="margin-top:22px">
+            <div style="display:flex;justify-content:space-between;gap:10px">
+              <span>Progress</span><strong>${progress}%</strong>
+            </div>
+            <div class="progress"><div style="width:${progress}%"></div></div>
+          </div>
+
+          <p style="color:var(--muted);line-height:1.6;margin-bottom:0">
+            <strong>Catatan:</strong> ${escapeHtml(order.Catatan || '-')}
+          </p>
+        </div>
+      `;
+    })
+    .catch(error => {
+       console.error('Error checking order:', error);
+       $('checkResult').innerHTML = `<div class="error">Gagal terhubung ke server untuk mengecek pesanan.</div>`;
+    });
+}
+
+function showToast(message){
+  const t = $('toast');
+  t.textContent = message;
+  t.classList.add('show');
+  clearTimeout(window.__toast);
+  window.__toast = setTimeout(() => t.classList.remove('show'), 2500);
+}
+
+function escapeHtml(value){
+  return String(value ?? '').replace(/[&<>"']/g, c => ({
+    '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'
+  }[c]));
+}
+function escapeAttr(value){ return escapeHtml(value); }
